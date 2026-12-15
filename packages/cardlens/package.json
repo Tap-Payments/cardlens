@@ -1,6 +1,6 @@
 {
   "name": "@tap-payments/cardlens",
-  "version": "0.4.1",
+  "version": "0.0.0",
   "description": "Experimental: on-device payment card scanning for React Native and Expo: a camera view you draw your own UI over, reading the card number, expiry and name.",
   "keywords": [
     "camera",

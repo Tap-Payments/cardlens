@@ -171,7 +171,7 @@ and enter `https://github.com/tap-payments/cardlens`, or in
 `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/tap-payments/cardlens.git", from: "0.4.0"),
+.package(url: "https://github.com/tap-payments/cardlens.git", from: "0.1.0"),
 
 // in your target's dependencies:
 .product(name: "CardlensKit", package: "cardlens"),
