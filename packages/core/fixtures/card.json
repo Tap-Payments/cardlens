@@ -1,0 +1,50 @@
+{
+  "$comment": "Test cases for card.ts, and for its Swift port in CardlensKit (Card.swift). Both test suites read this file, so the two cannot drift apart: change a rule in one, and the other fails here until it agrees.",
+  "formatCardNumber": [
+    {
+      "name": "groups digits in fours",
+      "input": "4111111111111111",
+      "expected": "4111 1111 1111 1111"
+    },
+    { "name": "leaves a formatted value as it is", "input": "4111 1111", "expected": "4111 1111" },
+    {
+      "name": "formats a formatted value plus one keystroke again",
+      "input": "4111 11111",
+      "expected": "4111 1111 1"
+    },
+    {
+      "name": "drops everything that is not a digit",
+      "input": "4111-1111 abc 1111",
+      "expected": "4111 1111 1111"
+    },
+    {
+      "name": "caps at 19 digits",
+      "input": "1111111111111111111111111",
+      "expected": "1111 1111 1111 1111 111"
+    },
+    { "name": "formats nothing as nothing", "input": "", "expected": "" }
+  ],
+  "detectCardBrand": [
+    { "name": "reads 4 as visa", "input": "4", "expected": "visa" },
+    { "name": "reads 34 as amex", "input": "34", "expected": "amex" },
+    { "name": "reads 37 as amex", "input": "37", "expected": "amex" },
+    { "name": "reads 51 as mastercard", "input": "51", "expected": "mastercard" },
+    { "name": "reads 55 as mastercard", "input": "55", "expected": "mastercard" },
+    { "name": "reads 2221 as mastercard", "input": "2221", "expected": "mastercard" },
+    { "name": "reads 2720 as mastercard", "input": "2720", "expected": "mastercard" },
+    { "name": "reads a formatted prefix", "input": "5555 4444", "expected": "mastercard" },
+    { "name": "stays unknown with no digits", "input": "", "expected": "unknown" },
+    { "name": "stays unknown on 2 alone", "input": "2", "expected": "unknown" },
+    { "name": "stays unknown on 222", "input": "222", "expected": "unknown" },
+    { "name": "stays unknown just below the 2-series", "input": "2220", "expected": "unknown" },
+    { "name": "stays unknown just above the 2-series", "input": "2721", "expected": "unknown" },
+    { "name": "stays unknown on 6", "input": "6", "expected": "unknown" }
+  ],
+  "isLuhnValid": [
+    { "name": "accepts the Visa test number", "input": "4111111111111111", "expected": true },
+    { "name": "accepts the Mastercard test number", "input": "5555555555554444", "expected": true },
+    { "name": "accepts the Amex test number", "input": "378282246310005", "expected": true },
+    { "name": "rejects a single wrong digit", "input": "4111111111111112", "expected": false },
+    { "name": "rejects the empty string", "input": "", "expected": false }
+  ]
+}

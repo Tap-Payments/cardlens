@@ -1,0 +1,588 @@
+{
+  "$comment": "Test cases for scan.ts, and for its Swift port in CardlensKit (CardText.swift, CardTally.swift). Both test suites read this file. In an `expected` read, a key set to null must be absent; a key left out is not checked, unless `exact` is true. In `tally`, `frames` are counted in order (`times` repeats one), and `phase` is the phase after the last of them. In `assembledNumber`, each position lists [group, votes] in the order the groups were first read: that order decides a tie.",
+  "constants": {
+    "numberVotes": 3,
+    "fieldVotes": 2,
+    "graceFrames": 8,
+    "groupVotes": 2
+  },
+  "readCardText": [
+    {
+      "name": "number: reads a number printed in groups on one line",
+      "lines": ["4242 4242 4242 4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: reads an Amex number in its 4-6-5 groups",
+      "lines": ["3782 822463 10005"],
+      "expected": { "number": "378282246310005" }
+    },
+    {
+      "name": "number: joins groups the scanner returned as separate lines",
+      "lines": ["4242", "4242", "4242", "4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: finds the number inside a longer run of digits on the same line",
+      "lines": ["4242 4242 4242 4242 12"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: turns lookalike letters back into digits inside a digit group",
+      "lines": ["4242 4Z4Z 4242 4Z4Z"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: turns a lookalike letter back into a digit at the end of a group",
+      "lines": ["424Z 4242 4242 4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: joins groups ML Kit separates with several spaces",
+      "lines": ["4242  4242   4242  4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: joins groups separated by a dot",
+      "lines": ["4242.4242.4242.4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: joins lines that each hold more than one group with wide gaps",
+      "lines": ["4242  4242", "4242  4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: reads an embossed 4 that came back as A",
+      "lines": ["A111 1111 1111 1111"],
+      "expected": { "number": "4111111111111111" }
+    },
+    {
+      "name": "number: reads an embossed 4 that came back as A, mid-number",
+      "lines": ["5555 5555 5555 4A44"],
+      "expected": { "number": "5555555555554444" }
+    },
+    {
+      "name": "number: reads an embossed 0 that came back as U",
+      "lines": ["4UU0 0566 5566 5556"],
+      "expected": { "number": "4000056655665556" }
+    },
+    {
+      "name": "number: reads an embossed 7 that came back as T",
+      "lines": ["4T00 0000 0000 0005"],
+      "expected": { "number": "4700000000000005" }
+    },
+    {
+      "name": "number: reads an embossed 9 that came back as g",
+      "lines": ["4g00 0000 0000 0003"],
+      "expected": { "number": "4900000000000003" }
+    },
+    {
+      "name": "number: does not touch a group that is all letters, even beside digits",
+      "lines": ["5555 5555 5555 AAAA"],
+      "expected": { "number": null }
+    },
+    {
+      "name": "number: leaves a word with no digit in it alone",
+      "lines": ["VALID THRU", "GOLD"],
+      "expected": { "number": null }
+    },
+    {
+      "name": "number: rejects a run that fails Luhn",
+      "lines": ["4242 4242 4242 4243"],
+      "expected": { "number": null }
+    },
+    {
+      "name": "number: rejects a Luhn-valid run that is too short to be a card number",
+      "lines": ["4242 4242 4242"],
+      "expected": { "number": null }
+    },
+    {
+      "name": "number: prefers a number with a known scheme over one without",
+      "lines": ["6011111111111117", "4242 4242 4242 4242"],
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "number: falls back to a Luhn-valid number of no known scheme",
+      "lines": ["6011111111111117"],
+      "expected": { "number": "6011111111111117" }
+    },
+    {
+      "name": "number: leaves the number out when no line has one",
+      "lines": ["ALI HASSAN", "VALID THRU 12/27"],
+      "expected": { "number": null }
+    },
+
+    {
+      "name": "expiry: reads MM/YY",
+      "lines": ["VALID THRU 08/29"],
+      "expected": { "expiry": "08/29" }
+    },
+    {
+      "name": "expiry: reads MM/YYYY as MM/YY",
+      "lines": ["08/2029"],
+      "expected": { "expiry": "08/29" }
+    },
+    {
+      "name": "expiry: reads a dash and spaces around the separator",
+      "lines": ["08 - 29"],
+      "expected": { "expiry": "08/29" }
+    },
+    {
+      "name": "expiry: reads an expiry whose leading zero came back as the letter O",
+      "lines": ["O8/29"],
+      "expected": { "expiry": "08/29" }
+    },
+    {
+      "name": "expiry: takes the later of two dates on one line, so VALID FROM is not the expiry",
+      "lines": ["VALID FROM 01/22  VALID THRU 01/27"],
+      "expected": { "expiry": "01/27" }
+    },
+    {
+      "name": "expiry: takes the later of two dates on two lines",
+      "lines": ["01/27", "01/22"],
+      "expected": { "expiry": "01/27" }
+    },
+    {
+      "name": "expiry: ignores a month that cannot exist",
+      "lines": ["13/27"],
+      "expected": { "expiry": null }
+    },
+    {
+      "name": "expiry: does not read a slice of a dashed card number as a date",
+      "lines": ["1012-3456-7890-1234"],
+      "expected": { "expiry": null }
+    },
+
+    {
+      "name": "name: reads an upper-case name of two to four words",
+      "lines": ["AHMED M ELSHERIF"],
+      "expected": { "holderName": "AHMED M ELSHERIF" }
+    },
+    {
+      "name": "name: keeps the punctuation names carry",
+      "lines": ["SARA O'NEIL-SMITH"],
+      "expected": { "holderName": "SARA O'NEIL-SMITH" }
+    },
+    {
+      "name": "name: skips lines made of card words, like the scheme or the tier",
+      "lines": ["VISA PLATINUM", "VALID THRU", "WORLD ELITE"],
+      "expected": { "holderName": null }
+    },
+    {
+      "name": "name: skips a single word, which is a bank or a scheme, not a name",
+      "lines": ["EMIRATESNBD"],
+      "expected": { "holderName": null }
+    },
+    {
+      "name": "name: skips mixed-case lines, which are slogans and bank names",
+      "lines": ["Bank of Example"],
+      "expected": { "holderName": null }
+    },
+    {
+      "name": "name: skips a line longer than an embossed name can be",
+      "lines": ["ABCDEFGHIJ KLMNOPQRST UVWXYZ"],
+      "expected": { "holderName": null }
+    },
+    {
+      "name": "name: takes the last name-like line, since names sit below the issuer",
+      "lines": ["ACME FINANCE", "4242 4242 4242 4242", "NOOR AL SAYED"],
+      "expected": { "holderName": "NOOR AL SAYED" }
+    },
+
+    {
+      "name": "whole card: reads every field from a typical front",
+      "lines": ["ACME", "4242 4242 4242 4242", "VALID THRU 08/29", "NOOR AL SAYED", "VISA"],
+      "exact": true,
+      "expected": {
+        "number": "4242424242424242",
+        "expiry": "08/29",
+        "holderName": "NOOR AL SAYED",
+        "seesCard": true,
+        "numberGroups": ["4242", "4242", "4242", "4242"]
+      }
+    },
+    {
+      "name": "whole card: reads nothing from a frame with no card in it",
+      "lines": ["Hello", "world"],
+      "exact": true,
+      "expected": {}
+    },
+
+    {
+      "name": "seesCard: sees a card in a frame whose number is misread, with no number read",
+      "lines": ["HSBC", "Cashback", "Credit", "2635582 0283S", "VALID", "08/30", "THRU►"],
+      "expected": { "number": null, "seesCard": true }
+    },
+    {
+      "name": "seesCard: sees a card from a long digit run alone",
+      "lines": ["4263 558 02s5"],
+      "expected": { "seesCard": true }
+    },
+    {
+      "name": "seesCard: sees a card from an expiry alone",
+      "lines": ["VALID THRU 08/30"],
+      "expected": { "seesCard": true }
+    },
+    {
+      "name": "seesCard: does not see a card in a digit run shorter than half a number",
+      "lines": ["Call 1234 567"],
+      "expected": { "seesCard": null }
+    },
+    {
+      "name": "seesCard: does not see a card in a name alone",
+      "lines": ["NOOR AL SAYED"],
+      "expected": { "seesCard": null }
+    },
+
+    {
+      "name": "number groups: places the whole groups of a line and skips a broken one",
+      "lines": ["4263 558 02838315"],
+      "expected": { "numberGroups": ["4263", null, "0283", "8315"] }
+    },
+    {
+      "name": "number groups: votes both ends of a broken last group that spans two positions",
+      "lines": ["4263 5582 0283815"],
+      "expected": { "numberGroups": ["4263", "5582", "0283", "3815"] }
+    },
+    {
+      "name": "number groups: votes the first and last four of one unbroken run",
+      "lines": ["42635582028315"],
+      "expected": { "numberGroups": ["4263", null, null, "8315"] }
+    },
+    {
+      "name": "number groups: reads an embossed 2 that came back as P",
+      "lines": ["4263 558P 02838315"],
+      "expected": { "numberGroups": ["4263", "5582", "0283", "8315"] }
+    },
+    {
+      "name": "number groups: places nothing when the line does not start with a whole group",
+      "lines": ["2635582 0283S"],
+      "expected": { "numberGroups": null }
+    },
+    {
+      "name": "number groups: places nothing when the groups do not add up to four positions",
+      "lines": ["4263 5582 0283"],
+      "expected": { "numberGroups": null }
+    },
+    {
+      "name": "number groups: places nothing from a run too short to be a number",
+      "lines": ["1234 5678 90"],
+      "expected": { "numberGroups": null }
+    }
+  ],
+  "withDetectedNumber": [
+    {
+      "name": "leaves the read as it was when the model found no number",
+      "read": { "expiry": "12/28" },
+      "detected": null,
+      "exact": true,
+      "expected": { "expiry": "12/28" }
+    },
+    {
+      "name": "puts the model's number in a read the text reader found none in",
+      "read": { "expiry": "12/28" },
+      "detected": "4242424242424242",
+      "exact": true,
+      "expected": { "expiry": "12/28", "number": "4242424242424242", "seesCard": true }
+    },
+    {
+      "name": "prefers the model's number over a different one the text reader made",
+      "read": { "number": "378282246310005", "seesCard": true },
+      "detected": "4242424242424242",
+      "expected": { "number": "4242424242424242" }
+    },
+    {
+      "name": "counts as a card in view even when the text reader saw no card",
+      "read": {},
+      "detected": "4242424242424242",
+      "expected": { "seesCard": true }
+    }
+  ],
+  "assembledNumber": [
+    {
+      "name": "joins the leading group at every position",
+      "groups": [[["4242", 2]], [["4242", 2]], [["4242", 2]], [["4242", 2]]],
+      "expected": "4242424242424242"
+    },
+    {
+      "name": "waits until every position has enough votes",
+      "groups": [[["4242", 1]], [["4242", 1]], [["4242", 1]], [["4242", 1]]],
+      "expected": null
+    },
+    {
+      "name": "rejects groups that join into a number failing Luhn",
+      "groups": [[["4242", 2]], [["4242", 2]], [["4242", 2]], [["4243", 2]]],
+      "expected": null
+    },
+    {
+      "name": "prefers the group read more often at a position",
+      "groups": [
+        [["4242", 3]],
+        [["4242", 3]],
+        [["4242", 3]],
+        [
+          ["4242", 3],
+          ["4243", 2]
+        ]
+      ],
+      "expected": "4242424242424242"
+    },
+    {
+      "name": "tie: between two groups with no leading zero, the smaller wins, even if read later",
+      "groups": [
+        [["4242", 2]],
+        [["4242", 2]],
+        [["4242", 2]],
+        [
+          ["4243", 2],
+          ["4242", 2]
+        ]
+      ],
+      "expected": "4242424242424242"
+    },
+    {
+      "name": "tie: between two groups with a leading zero, the one read first wins",
+      "groups": [
+        [["4263", 2]],
+        [["5582", 2]],
+        [
+          ["0283", 2],
+          ["0284", 2]
+        ],
+        [["8315", 2]]
+      ],
+      "expected": "4263558202838315"
+    },
+    {
+      "name": "tie: between two groups with a leading zero, the one read first wins, even if it fails Luhn",
+      "groups": [
+        [["4263", 2]],
+        [["5582", 2]],
+        [
+          ["0284", 2],
+          ["0283", 2]
+        ],
+        [["8315", 2]]
+      ],
+      "expected": null
+    },
+    {
+      "name": "tie: a group with no leading zero beats one with a leading zero read before it",
+      "groups": [
+        [
+          ["0242", 2],
+          ["4242", 2]
+        ],
+        [["4242", 2]],
+        [["4242", 2]],
+        [["4242", 2]]
+      ],
+      "expected": "4242424242424242"
+    }
+  ],
+  "tally": [
+    {
+      "name": "keeps scanning until the number has been read enough times",
+      "frames": [
+        {
+          "read": {
+            "number": "4242424242424242",
+            "expiry": "08/29",
+            "holderName": "NOOR AL SAYED"
+          },
+          "times": 2
+        }
+      ],
+      "settled": null
+    },
+    {
+      "name": "settles as soon as the number, expiry and name all agree",
+      "frames": [
+        {
+          "read": {
+            "number": "4242424242424242",
+            "expiry": "08/29",
+            "holderName": "NOOR AL SAYED"
+          },
+          "times": 3
+        }
+      ],
+      "settled": {
+        "number": "4242 4242 4242 4242",
+        "expiry": "08/29",
+        "holderName": "NOOR AL SAYED"
+      }
+    },
+    {
+      "name": "waits for the expiry and name while the grace frames last",
+      "frames": [{ "read": { "number": "4242424242424242" }, "times": 10 }],
+      "settled": null
+    },
+    {
+      "name": "settles with the number alone once the grace frames run out",
+      "frames": [{ "read": { "number": "4242424242424242" }, "times": 11 }],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "carries a field that settled and drops one that did not",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 3 },
+        { "read": { "holderName": "NOOR AL SAYED" } },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "08/29" }
+    },
+    {
+      "name": "never settles without a number, however much else it read",
+      "frames": [{ "read": { "expiry": "08/29", "holderName": "NOOR AL SAYED" }, "times": 50 }],
+      "settled": null
+    },
+    {
+      "name": "takes the number read most often when frames disagree",
+      "frames": [
+        { "read": { "number": "6011111111111117" }, "times": 3 },
+        { "read": { "number": "4242424242424242" }, "times": 4 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "tie: between two numbers, the one read first wins",
+      "frames": [
+        { "read": { "number": "6011111111111117" }, "times": 3 },
+        { "read": { "number": "4242424242424242" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "6011 1111 1111 1117" }
+    },
+    {
+      "name": "tie: between two numbers, the one read first wins, the other way round",
+      "frames": [
+        { "read": { "number": "4242424242424242" }, "times": 3 },
+        { "read": { "number": "6011111111111117" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "tie: between two expiries, the one read first wins",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "09/29" }, "times": 2 },
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 2 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "09/29" }
+    },
+    {
+      "name": "tie: between two names, the one read first wins",
+      "frames": [
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" }, "times": 2 },
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYEB" }, "times": 2 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "holderName": "NOOR AL SAYED" }
+    },
+
+    {
+      "name": "phase: is searching before any frame has arrived",
+      "frames": [],
+      "phase": "searching"
+    },
+    {
+      "name": "phase: is searching when the frame read nothing",
+      "frames": [{ "read": {} }],
+      "phase": "searching"
+    },
+    {
+      "name": "phase: stays searching while a frame carries only a name",
+      "frames": [{ "read": { "holderName": "JANE DOE" } }],
+      "phase": "searching"
+    },
+    {
+      "name": "phase: is analysing when a frame shows a card but no number",
+      "frames": [{ "read": { "expiry": "12/30", "seesCard": true } }],
+      "phase": "analysing"
+    },
+    {
+      "name": "phase: is reading after a single frame holds a number",
+      "frames": [{ "read": { "number": "4242424242424242", "seesCard": true } }],
+      "phase": "reading"
+    },
+    {
+      "name": "phase: stays reading on a later frame that misses the number but still shows the card",
+      "frames": [
+        { "read": { "number": "4242424242424242", "seesCard": true } },
+        { "read": { "expiry": "12/30", "seesCard": true } }
+      ],
+      "phase": "reading"
+    },
+    {
+      "name": "phase: drops from reading to searching on an empty frame",
+      "frames": [{ "read": { "number": "4242424242424242", "seesCard": true } }, { "read": {} }],
+      "phase": "searching"
+    },
+    {
+      "name": "phase: drops from analysing to searching on an empty frame",
+      "frames": [{ "read": { "seesCard": true } }, { "read": {} }],
+      "phase": "searching"
+    },
+    {
+      "name": "phase: goes straight back to reading when the card returns after an empty frame",
+      "frames": [
+        { "read": { "number": "4242424242424242", "seesCard": true } },
+        { "read": {} },
+        { "read": { "seesCard": true } }
+      ],
+      "phase": "reading"
+    },
+
+    {
+      "name": "assembling: settles the right number from frames that each misread it",
+      "$comment": "The number lines a Redmi 8 read from one embossed HSBC Visa, in the order they came, twice over. Not one of them is the whole number, 4263 5582 0283 8315.",
+      "frames": [
+        { "lines": ["HSBC", "4263 558 02s315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 0283815", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 02838315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4253 5582 0283815", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 028315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558P 02835", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 028315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "2635582 0283S", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 0S315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 08315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 02835", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 02838315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 02s315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 0283815", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 02838315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4253 5582 0283815", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 028315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558P 02835", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 028315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "2635582 0283S", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 0S315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 08315", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 5582 02835", "VALID THRU 08/30"] },
+        { "lines": ["HSBC", "4263 558 02838315", "VALID THRU 08/30"] },
+        { "lines": ["VALID THRU 08/30"], "times": 8 }
+      ],
+      "settled": { "number": "4263 5582 0283 8315", "expiry": "08/30" }
+    },
+    {
+      "name": "assembling: does not assemble from frames that do not show a card",
+      "frames": [{ "read": { "numberGroups": ["4242", "4242", "4242", "4242"] }, "times": 5 }],
+      "numberVotes": {}
+    },
+    {
+      "name": "assembling: counts an assembled number as one vote per frame, like a read one",
+      "frames": [
+        {
+          "read": { "numberGroups": ["4242", "4242", "4242", "4242"], "seesCard": true },
+          "times": 2
+        }
+      ],
+      "numberVotes": { "4242424242424242": 1 }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CardlensModule"],
+    "podspecPath": ["Cardlens.podspec"]
+  },
+  "android": {
+    "modules": ["expo.modules.cardlens.CardlensModule"]
+  }
+}

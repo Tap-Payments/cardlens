@@ -1,0 +1,37 @@
+{
+  "name": "cardlens-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ]
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "readme": "node scripts/readme.mjs",
+    "readme:check": "node scripts/readme.mjs --check",
+    "example": "yarn workspace cardlens-example start",
+    "example:ios": "yarn workspace cardlens-example ios",
+    "example:android": "yarn workspace cardlens-example android",
+    "release": "node scripts/release.mjs",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "9.1.7",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "turbo": "^2.11.10",
+    "typescript": "~6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "yarn@1.22.22"
+}

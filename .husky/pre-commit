@@ -1,0 +1,4 @@
+# The same checks as "Before opening a pull request" in the README. Turborepo
+# caches typecheck and test, so only what changed is re-run. Skip once with
+# `git commit --no-verify`.
+yarn format:check && yarn lint && yarn typecheck && yarn test && yarn readme:check

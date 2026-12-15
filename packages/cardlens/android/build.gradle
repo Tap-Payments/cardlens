@@ -1,0 +1,49 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.cardlens'
+version = '0.4.1'
+
+android {
+  namespace "expo.modules.cardlens"
+  defaultConfig {
+    versionCode 5
+    versionName "0.4.1"
+  }
+  lintOptions {
+    abortOnError false
+  }
+  // The card digit model lives in ../models, shared with iOS's podspec.
+  sourceSets {
+    main {
+      assets.srcDirs += ['../models']
+    }
+  }
+  // Memory-mapped from the APK, so it must be stored uncompressed.
+  androidResources {
+    noCompress += 'tflite'
+  }
+}
+
+dependencies {
+  // The CameraX version expo-camera ships with this SDK (its build.gradle),
+  // so the app resolves one camera stack, not two.
+  def camerax_version = "1.6.0"
+  implementation "androidx.camera:camera-core:${camerax_version}"
+  implementation "androidx.camera:camera-camera2:${camerax_version}"
+  implementation "androidx.camera:camera-lifecycle:${camerax_version}"
+  implementation "androidx.camera:camera-view:${camerax_version}"
+
+  // The BUNDLED Latin model, not play-services-mlkit-text-recognition: that
+  // one downloads its model through Play services on first use, so the first
+  // scan on a fresh install reads nothing, and a device without Play services
+  // never reads at all. The bundled one costs a few MB and works offline.
+  implementation "com.google.mlkit:text-recognition:16.0.1"
+
+  // Runs ../models/ssd_ocr.tflite, the card digit detector. LiteRT is
+  // TensorFlow Lite under its new name, with the same Interpreter API; 1.4
+  // ships 16KB-aligned native libraries, which Android 15 devices need.
+  implementation "com.google.ai.edge.litert:litert:1.4.2"
+}
