@@ -38,7 +38,8 @@ export type CardlensViewProps = ViewProps & {
   /**
    * Also runs a model trained on payment cards (Stripe's SSD-OCR, MIT — see
    * models/README.md) over the visible band of every frame, and sends the
-   * digits it found in `digits`. Defaults to false.
+   * digits it found in `digits`. It reads raised (embossed) numbers the text
+   * recognizer misreads. Defaults to true; turn it off only to compare or debug.
    */
   detectsDigits?: boolean;
   /** Fires for every frame the scanner reads, a few times a second, even when it read nothing. */

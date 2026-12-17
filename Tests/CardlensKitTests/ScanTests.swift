@@ -17,6 +17,7 @@ final class ScanTests: XCTestCase {
     XCTAssertEqual(constants["fieldVotes"], fieldVotes)
     XCTAssertEqual(constants["graceFrames"], graceFrames)
     XCTAssertEqual(constants["groupVotes"], groupVotes)
+    XCTAssertEqual(constants["expiryMaxYears"], expiryMaxYears)
   }
 
   func testReadCardText() throws {
@@ -52,13 +53,18 @@ final class ScanTests: XCTestCase {
   }
 
   func testTally() throws {
+    // Local midday on the fixture's date, so it is that date whatever the time zone.
+    let day = try XCTUnwrap(fixtures["today"] as? String).split(separator: "-").compactMap { Int($0) }
+    let today = try XCTUnwrap(Calendar(identifier: .gregorian).date(
+      from: DateComponents(year: day[0], month: day[1], day: day[2], hour: 12)
+    ))
     for item in try cases(fixtures, "tally") {
       let name = item["name"] as! String
       var tally = CardScanTally()
       var last: CardRead?
       for frame in item["frames"] as! [JSON] {
         let read = (frame["lines"] as? [String]).map(readCardText) ?? cardRead(frame["read"] as! JSON)
-        for _ in 0..<(frame["times"] as? Int ?? 1) { tally = tallyCardScan(tally, read) }
+        for _ in 0..<(frame["times"] as? Int ?? 1) { tally = tallyCardScan(tally, read, today: today) }
         last = read
       }
 

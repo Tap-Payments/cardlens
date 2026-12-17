@@ -1,0 +1,80 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "shortDescription" : "Card number digit detector (Stripe SSD-OCR 1.1.1.16, MIT), converted from ssd_ocr.tflite by scripts\/coreml\/convert-digit-model.py.",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 37620)",
+        "shortDescription" : "11 class scores per prior: background, digits 1-9, then 0",
+        "shape" : "[1, 37620]",
+        "name" : "scores",
+        "type" : "MultiArray"
+      },
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 13680)",
+        "shortDescription" : "4 box offsets per prior",
+        "shape" : "[1, 13680]",
+        "name" : "boxes",
+        "type" : "MultiArray"
+      }
+    ],
+    "storagePrecision" : "Float16",
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 6,
+    "mlProgramOperationTypeHistogram" : {
+      "Concat" : 2,
+      "Cast" : 3,
+      "Conv" : 64,
+      "Pad" : 23,
+      "Relu" : 41,
+      "Transpose" : 5,
+      "Add" : 10,
+      "Clip" : 2,
+      "Reshape" : 4
+    },
+    "computePrecision" : "Mixed (Float16, Float32, Int32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "12.0",
+      "tvOS" : "15.0",
+      "visionOS" : "1.0",
+      "watchOS" : "8.0",
+      "iOS" : "15.0",
+      "macCatalyst" : "15.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "inputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 375 × 600 × 3)",
+        "shortDescription" : "RGB card image 600x375, each channel (value - 127.5) \/ 128.5",
+        "shape" : "[1, 375, 600, 3]",
+        "name" : "input_0",
+        "type" : "MultiArray"
+      }
+    ],
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.conversion_date" : "2026-12-17",
+      "com.github.apple.coremltools.source" : "torch==2.15.0",
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.source_dialect" : "TorchScript"
+    },
+    "generatedClassName" : "SSDOcr",
+    "method" : "predict"
+  }
+]

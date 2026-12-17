@@ -5,10 +5,14 @@
 // fills the view (aspect-fill), so the camera sees more than the view shows,
 // and a line outside the view is a line the user did not point at.
 //
+// With `detectsDigits` on, the default, each frame is also read by a model
+// trained on card digits (CardDigitModel), on the same visible part: Vision
+// misreads raised (embossed) numbers, which the model reads.
+//
 // It knows nothing about cards: it hands over the lines it read, in reading
-// order — on every frame it reads, with none when it saw no text. The caller
-// decides what they mean (CardScanner, or cardlens-core in a React Native
-// app).
+// order, and the digit boxes the model found — on every frame it reads, with
+// none when it saw nothing. The caller decides what they mean (CardScanner, or
+// cardlens-core in a React Native app).
 //
 // The camera runs only while the view is in a window: a screen pushed over
 // this one takes it out of the window, which stops the session, and coming
@@ -48,11 +52,16 @@ public final class CardlensCameraView: UIView, AVCaptureVideoDataOutputSampleBuf
     }
   }
 
-  /// More work on the same frame, for the React Native module's card digit
-  /// model: given the frame and its visible region, it returns the digit
-  /// candidates that ride along in the frame. Runs on the video queue, so set
-  /// it with `setDigitReader`, which hops there.
-  typealias DigitReader = (CVPixelBuffer, CGRect) -> [[String: Any]]
+  /// Also reads each frame with the card digit model, for raised numbers the
+  /// text recognizer misreads. Costs a few milliseconds a frame and the
+  /// model's memory, which is loaded the first time it is used. Turn it off
+  /// only to compare, or to debug. Defaults to true.
+  public var detectsDigits = true {
+    didSet {
+      let detects = detectsDigits
+      videoQueue.async { self.readsDigits = detects }
+    }
+  }
 
   private let session = AVCaptureSession()
   private let previewLayer: AVCaptureVideoPreviewLayer
@@ -74,7 +83,11 @@ public final class CardlensCameraView: UIView, AVCaptureVideoDataOutputSampleBuf
   /// Copies the frame callback reads, written on videoQueue only.
   private var viewSize = CGSize.zero
   private var readsFrames = true
-  private var digitReader: DigitReader?
+  private var readsDigits = true
+  /// Loaded on videoQueue the first time digits are wanted. Nil if it failed
+  /// to load, which leaves the text recognizer reading alone: tried once.
+  private var digitModel: CardDigitModel?
+  private var triedDigitModel = false
 
   override public init(frame: CGRect) {
     previewLayer = AVCaptureVideoPreviewLayer(session: session)
@@ -107,11 +120,6 @@ public final class CardlensCameraView: UIView, AVCaptureVideoDataOutputSampleBuf
         self.applyTorch()
       }
     }
-  }
-
-  /// Sets or clears the extra per-frame work, on the queue that runs it.
-  func setDigitReader(_ reader: DigitReader?) {
-    videoQueue.async { self.digitReader = reader }
   }
 
   /// The torch as the caller wants it. Only while the session runs: stopping
@@ -282,12 +290,21 @@ public final class CardlensCameraView: UIView, AVCaptureVideoDataOutputSampleBuf
     let lines = Self.readingOrder(request.results ?? [])
     // The same visible band. Centred, so it reads the same with Vision's
     // bottom-left origin as with a top-left one.
-    let digits = digitReader?(pixelBuffer, visible) ?? []
-    let frame = CardlensFrame(lines: lines, digitCandidates: digits)
+    let digits = readsDigits ? detectDigits(in: pixelBuffer, region: visible) : []
+    let frame = CardlensFrame(lines: lines, digits: digits)
 
     DispatchQueue.main.async {
       self.onFrameRead?(frame)
     }
+  }
+
+  /// The card digit model's boxes in the visible region. videoQueue only.
+  private func detectDigits(in pixelBuffer: CVPixelBuffer, region: CGRect) -> [DigitBox] {
+    if !triedDigitModel {
+      triedDigitModel = true
+      digitModel = CardDigitModel()
+    }
+    return digitModel?.detect(in: pixelBuffer, region: region) ?? []
   }
 
   /// The part of the image an aspect-filled view shows, normalised. Centred
@@ -332,7 +349,13 @@ public final class CardlensCameraView: UIView, AVCaptureVideoDataOutputSampleBuf
 public struct CardlensFrame {
   /// Every line read in the frame, top to bottom, left to right. Empty when it held no text.
   public let lines: [String]
-  /// The React Native module's card digit model candidates in the same frame,
-  /// empty unless it set a digit reader.
-  let digitCandidates: [[String: Any]]
+  /// The digits the card digit model found in the same frame, one or more
+  /// boxes per printed digit (CardDigits.swift makes a number of them). Empty
+  /// when `detectsDigits` is off.
+  let digits: [DigitBox]
+
+  init(lines: [String], digits: [DigitBox] = []) {
+    self.lines = lines
+    self.digits = digits
+  }
 }

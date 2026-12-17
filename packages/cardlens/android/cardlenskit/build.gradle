@@ -1,0 +1,127 @@
+// CardlensKit for Android, built on its own from the repository root
+// (settings.gradle). A React Native app does not build this file: the Expo
+// module (../build.gradle) compiles the same sources into itself.
+
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+  id 'maven-publish'
+}
+
+// Versioned with the npm package, as CardlensKit.podspec is, and released from
+// the same tag. The group is JitPack's name for a module of this repository
+// (com.github.<owner>.<repo>), so the coordinates an app uses do not change
+// between a local build (publishToMavenLocal) and the published one.
+group = 'com.github.Tap-Payments.cardlens'
+version = new groovy.json.JsonSlurper()
+  .parse(rootProject.file('packages/cardlens/package.json')).version
+
+android {
+  namespace = 'company.tap.cardlenskit'
+  compileSdk = 36
+
+  defaultConfig {
+    // The same floor as the Expo module and Card-Android.
+    minSdk = 24
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = '17'
+    // Kotlin 1.9 reads what this writes: an app on Kotlin 1.9 can use the kit.
+    languageVersion = '1.9'
+    apiVersion = '1.9'
+  }
+
+  sourceSets {
+    // The card rules' test cases, shared with cardlens-core's TypeScript tests
+    // and CardlensKit's Swift ones, so the three cannot drift apart.
+    test.resources.srcDirs += rootProject.file('packages/core/fixtures')
+    // The card digit model (CardDigitDetector), shared with the Expo module
+    // and iOS's podspec.
+    main.assets.srcDirs += '../../models'
+  }
+
+  // Stored uncompressed in the kit's AAR, so it can be memory-mapped. An app
+  // may still compress it in its APK; CardDigitDetector then reads it into
+  // memory instead.
+  androidResources {
+    noCompress += 'tflite'
+  }
+
+  testOptions {
+    unitTests.returnDefaultValues = false
+  }
+
+  publishing {
+    singleVariant('release') {
+      withSourcesJar()
+    }
+  }
+}
+
+// `./gradlew :cardlenskit:publishToMavenLocal` puts the kit in ~/.m2 for an app
+// to try before a release. The POM lists the kit's dependencies, so the app
+// gets CameraX and ML Kit with it.
+afterEvaluate {
+  publishing {
+    publications {
+      release(MavenPublication) {
+        from components.release
+        artifactId = 'cardlenskit'
+        pom {
+          name = 'CardlensKit'
+          description = 'On-device payment card scanning for Android: a camera view and the rules that read a card number, expiry and name from it.'
+          url = 'https://github.com/tap-payments/cardlens'
+          licenses {
+            license {
+              name = 'MIT'
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+dependencies {
+  // CameraX 1.5, not the 1.6 the Expo module asks for: 1.6 makes every app
+  // that uses it build with Android Gradle plugin 8.9.1 or later, and the kit
+  // must not force that on an app (Card-Android is on 8.6, merchants' apps on
+  // anything). The kit uses nothing 1.6 added. In a React Native app this file
+  // is not used, and the Expo module's 1.6 applies.
+  def camerax_version = '1.5.0'
+  implementation "androidx.camera:camera-core:${camerax_version}"
+  implementation "androidx.camera:camera-camera2:${camerax_version}"
+  implementation "androidx.camera:camera-lifecycle:${camerax_version}"
+  implementation "androidx.camera:camera-view:${camerax_version}"
+  // ProcessCameraProvider.getInstance returns a ListenableFuture. The
+  // one-class artifact CameraX 1.5 itself names, not all of Guava, which would
+  // add megabytes to an app that has no other use for it.
+  implementation 'com.google.guava:listenablefuture:1.0'
+
+  // CardlensCameraView.lifecycleOwner is part of the kit's API. The oldest
+  // version that has it, so the kit never moves an app's lifecycle up.
+  api 'androidx.lifecycle:lifecycle-common:2.5.1'
+
+  // The BUNDLED Latin model, not play-services-mlkit-text-recognition: that
+  // one downloads its model through Play services on first use, so the first
+  // scan on a fresh install reads nothing, and a device without Play services
+  // never reads at all. The bundled one costs a few MB and works offline.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+
+  // Runs the card digit model when CardlensCameraView.detectsDigits is on.
+  // LiteRT is TensorFlow Lite under its new name, with the same Interpreter
+  // API; 1.4 ships 16KB-aligned native libraries, which Android 15 devices
+  // need. The same version as the Expo module.
+  implementation 'com.google.ai.edge.litert:litert:1.4.2'
+
+  testImplementation 'junit:junit:4.13.2'
+  // The fixtures are JSON, and android.jar's org.json is a stub on the JVM.
+  testImplementation 'org.json:json:20250517'
+}

@@ -13,3 +13,8 @@ apps/example/android/
 # Native module build output
 packages/cardlens/android/build/
 packages/cardlens/android/.gradle/
+
+# CardlensKit's Android build (settings.gradle at the root)
+.gradle/
+local.properties
+packages/cardlens/android/cardlenskit/build/

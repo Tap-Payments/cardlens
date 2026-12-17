@@ -38,7 +38,7 @@
 ```tsx
 const scanner = useCardScanner({ onScanned: (card) => save(card) });
 
-<CardlensView style={{ aspectRatio: 1.586 }} detectsDigits {...scanner.scannerProps} />;
+<CardlensView style={{ aspectRatio: 1.586 }} {...scanner.scannerProps} />;
 // card → { number: '4263558202838315', expiry: '08/29', holderName: 'JANE A DOE' }
 ```
 
@@ -140,7 +140,7 @@ function ScanCard({ onDone }) {
 
   return (
     <>
-      <CardlensView style={{ aspectRatio: 1.586 }} detectsDigits {...scanner.scannerProps} />
+      <CardlensView style={{ aspectRatio: 1.586 }} {...scanner.scannerProps} />
       <Text>{HINT[scanner.phase]}</Text>
     </>
   );
@@ -160,9 +160,9 @@ for an iOS app with no React Native in it. It's the same code the package
 runs on iOS: the camera is the same Swift file, and the card rules are a Swift
 port of the TypeScript, held to the same answers by the same test cases.
 
-It needs iOS 15 or later. It reads with Apple's text recognizer alone: the
-card digit model (`detectsDigits`) isn't in CardlensKit yet, so an embossed
-card can take longer to read than in a React Native app with it on.
+It needs iOS 15 or later. It reads with Apple's text recognizer and the
+card digit model (`CardlensCameraView.detectsDigits`, on by default),
+which reads raised (embossed) numbers Apple's text recognizer misreads.
 
 **Swift Package Manager.** In Xcode, choose File → Add Package Dependencies
 and enter `https://github.com/tap-payments/cardlens`, or in
@@ -300,23 +300,26 @@ flowchart LR
    - **Name:** an upper-case line of 2–4 words with no stop-list word
      (`VALID`, `VISA`, …).
    - **Number groups:** each 4-digit group, recorded with its position.
-4. 🗳️ **Agreement across frames.** The number needs 3 matching frames, the
-   expiry and the name 2 each, and each number group 2 at its position. When no
-   frame reads the whole number, the best-voted group at each position is
-   joined, and the result must pass Luhn. The scan stops once the number has
+4. 🗳️ **Agreement across frames.** The number needs 3 matching frames, and
+   each number group 2 at its position. When no frame reads the whole number,
+   the best-voted group at each position is joined, and the result must pass
+   Luhn. The expiry and the name have no checksum, so each needs 3 matching
+   frames that are also more than half of its reads, and an expiry must be
+   between this month and ten years ahead. The scan stops once the number has
    settled and either the expiry and name have too, or about two seconds have
-   passed.
+   passed. An expiry or a name that never agreed is left out: an empty field
+   beats a wrong one.
 
 One scan, frame by frame:
 
-| Frame | What was read                                       | Then                                   |
-| ----- | --------------------------------------------------- | -------------------------------------- |
-| 1     | text: `08/29`                                       |                                        |
-| 2     | text: `4263 5582 0283 831` and `08/29`              | expiry settled; groups 1–3 at one vote |
-| 3     | model: `4263558202838315`                           |                                        |
-| 4     | model: the number; text: `JANE A DOE`               |                                        |
-| 5     | text: the number (the model missed a blurred frame) | number settled at three votes          |
-| 6     | model: the number; text: `JANE A DOE`               | name settled, scan done                |
+| Frame | What was read                                                        | Then                          |
+| ----- | -------------------------------------------------------------------- | ----------------------------- |
+| 1     | text: `08/29`                                                        |                               |
+| 2     | text: `4263 5582 0283 831` and `08/29`                               | groups 1–3 at one vote        |
+| 3     | model: `4263558202838315`; text: `08/29`                             | expiry settled at three votes |
+| 4     | model: the number; text: `JANE A DOE`                                |                               |
+| 5     | text: the number and `JANE A DOE` (the model missed a blurred frame) | number settled at three votes |
+| 6     | model: the number; text: `JANE A DOE`                                | name settled, scan done       |
 
 The native code only captures frames and runs the readers. Every decision
 lives in `cardlens-core`, plain TypeScript bundled into the package, so both
@@ -394,7 +397,7 @@ bundled model, which works offline and without Google services).
 
 Google's result has the number and expiry but not the cardholder's name.
 CardLens reads all three, as Stripe's does, and returns what settled: the
-number always, the expiry and name when they were read.
+number always, the expiry and name when enough frames agreed on them.
 
 ### 5. 🏗️ Built on a proven design
 
@@ -468,13 +471,13 @@ text in general; none of them reads a card.
 
 ### ⚖️ Trade-offs
 
-| You get                             | You pay                                                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| A card-trained model for the number | 1.6 MB for the model, plus TensorFlow Lite (iOS) or LiteRT (Android) and ML Kit's bundled text model |
-| Votes across frames                 | At least 3 frames per number: a fraction of a second slower than taking the first read               |
-| A view you build your UI around     | You write the screen, the hints and the permission request                                           |
-| An Expo module                      | It needs a development build, and bare apps need `install-expo-modules` once                         |
-| No vendor                           | No vendor support or accuracy guarantee, and accuracy isn't measured yet                             |
+| You get                             | You pay                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| A card-trained model for the number | 1.7 MB for the model, plus LiteRT and ML Kit's bundled text model on Android (iOS uses Core ML, built in) |
+| Votes across frames                 | At least 3 frames per number: a fraction of a second slower than taking the first read                    |
+| A view you build your UI around     | You write the screen, the hints and the permission request                                                |
+| An Expo module                      | It needs a development build, and bare apps need `install-expo-modules` once                              |
+| No vendor                           | No vendor support or accuracy guarantee, and accuracy isn't measured yet                                  |
 
 ### ⚠️ Limits
 
@@ -492,7 +495,7 @@ text in general; none of them reads a card.
 | --------------- | --------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
 | `active`        | `boolean`                                           | `true`  | `false` keeps the preview showing but stops reading frames                |
 | `torch`         | `boolean`                                           | `false` | Turns on the camera light                                                 |
-| `detectsDigits` | `boolean`                                           | `false` | Also runs the card digit model (recommended)                              |
+| `detectsDigits` | `boolean`                                           | `true`  | Also runs the card digit model, which reads raised numbers                |
 | `onFrameRead`   | `(e: NativeSyntheticEvent<FrameReadEvent>) => void` |         | Receives `{ lines, digits }` for every frame; `useCardScanner` handles it |
 
 The view also takes every `ViewProps`. It stops the camera on its own while

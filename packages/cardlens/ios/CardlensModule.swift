@@ -16,7 +16,7 @@ public final class CardlensModule: Module {
       }
 
       Prop("detectsDigits") { (view: CardlensView, detects: Bool?) in
-        view.setDetectsDigits(detects ?? false)
+        view.setDetectsDigits(detects ?? true)
       }
     }
   }

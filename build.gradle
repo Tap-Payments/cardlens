@@ -1,0 +1,11 @@
+// Plugin versions for the CardlensKit Android build (settings.gradle).
+//
+// Kotlin 2.0, not the 2.2 React Native uses: the kit is compiled at language
+// version 1.9 (see cardlenskit/build.gradle) so that apps still on Kotlin 1.9,
+// Card-Android among them, can read it, and 2.0 is the newest compiler that
+// takes 1.9 without complaint. React Native apps never see this build: the
+// Expo module compiles the same sources with the app's own Kotlin.
+plugins {
+  id 'com.android.library' version '8.11.1' apply false
+  id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+}

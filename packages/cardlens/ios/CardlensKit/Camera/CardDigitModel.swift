@@ -1,22 +1,24 @@
 // Finds the digits of a card number in a camera frame, with a model trained
-// on payment cards (models/ssd_ocr.tflite — Stripe's SSD-OCR, MIT; see
-// models/README.md for its contract).
+// on payment cards: Stripe's SSD-OCR (MIT), run by Core ML, which ships with
+// iOS. The model is SSDOcr.mlmodelc in Resources/, compiled from
+// models/SSDOcr.mlpackage, itself converted from the models/ssd_ocr.tflite
+// Android runs, and checked to find the same digits
+// (scripts/coreml/convert-digit-model.py). See models/README.md for its contract.
 //
-// This half only does the tensor work: cut the card out of the frame, size it
-// to what the model was trained on, run it, and turn its raw outputs into
-// candidate digit boxes. Which candidates make a card number — overlap
-// suppression, layout, Luhn — is decided in TypeScript (`cardlens-core`,
-// digits.ts), where it is tested. Android's CardDigitDetector.kt
-// is the same decoding, line for line.
+// This half only does the tensor work: cut the visible part out of the frame,
+// size it to what the model was trained on, run it, and turn its raw outputs
+// into candidate digit boxes. Which candidates make a card number — overlap
+// suppression, layout, Luhn — is CardDigits.swift's. Android's
+// CardDigitDetector.kt is the same decoding, line for line.
 //
-// Not thread-safe: one instance, used only on the scanner's video queue.
+// Not thread-safe: one instance, used only on the camera's video queue.
 
 import CoreImage
+import CoreML
 import CoreVideo
 import Foundation
-import TensorFlowLite
 
-final class CardDigitDetector {
+final class CardDigitModel {
   /// What the model was trained on: a card, 600 × 375.
   static let inputWidth = 600
   static let inputHeight = 375
@@ -27,7 +29,7 @@ final class CardDigitDetector {
   private static let classCount = 11
   private static let coordinateCount = 4
   private static let priorsPerCell = 3
-  /// Below this a class is not worth sending: Stripe's own threshold.
+  /// Below this a class is not worth keeping: Stripe's own threshold.
   private static let minimumConfidence: Float = 0.5
   private static let centerVariance: Float = 0.1
   private static let sizeVariance: Float = 0.2
@@ -35,64 +37,66 @@ final class CardDigitDetector {
   private static let featureMaps = [(width: 38, height: 24), (width: 19, height: 12)]
   private static let priors = makePriors()
 
-  private let interpreter: Interpreter
+  private static let modelName = "SSDOcr"
+  /// The resource bundles CocoaPods builds: CardlensKit.podspec's, and the
+  /// React Native module's (Cardlens.podspec).
+  private static let podBundles = ["CardlensKit", "CardlensModels"]
+
+  private let model: MLModel
+  private let input: MLMultiArray
   private let context = CIContext(options: [.useSoftwareRenderer: false])
   private var rgba = [UInt8](repeating: 0, count: inputWidth * inputHeight * 4)
-  private var input = [Float](repeating: 0, count: inputWidth * inputHeight * 3)
 
-  /// Nil when the model is missing from the app or the runtime refuses it.
+  /// Nil when the model is missing from the app or Core ML refuses it; the
+  /// camera then reads with the text recognizer alone.
   init?() {
-    guard
-      let bundleURL = Bundle(for: CardDigitDetector.self)
-        .url(forResource: "CardlensModels", withExtension: "bundle"),
-      let modelPath = Bundle(url: bundleURL)?.path(forResource: "ssd_ocr", ofType: "tflite")
-    else {
+    guard let url = Self.modelURL() else {
       NSLog("[Cardlens] Card digit model not found in the app")
       return nil
     }
     do {
-      var options = Interpreter.Options()
-      options.threadCount = 2
-      interpreter = try Interpreter(modelPath: modelPath, options: options)
-      try interpreter.allocateTensors()
+      let configuration = MLModelConfiguration()
+      // The Neural Engine where there is one: the model is 16-bit for it.
+      configuration.computeUnits = .all
+      model = try MLModel(contentsOf: url, configuration: configuration)
+      input = try MLMultiArray(
+        shape: [1, NSNumber(value: Self.inputHeight), NSNumber(value: Self.inputWidth), 3],
+        dataType: .float32
+      )
     } catch {
       NSLog("[Cardlens] Card digit model failed to load: \(error)")
       return nil
     }
   }
 
-  /// One digit the model is fairly sure of. Coordinates are 0–1 of the card image.
-  struct Candidate {
-    let digit: Int
-    let confidence: Float
-    let left: Float
-    let top: Float
-    let right: Float
-    let bottom: Float
-
-    var dictionary: [String: Any] {
-      [
-        "digit": digit, "confidence": confidence,
-        "left": left, "top": top, "right": right, "bottom": bottom,
-      ]
+  /// Wherever the installer put it: Swift Package Manager's own bundle, a pod's
+  /// resource bundle, or the app itself.
+  private static func modelURL() -> URL? {
+    #if SWIFT_PACKAGE
+    if let url = Bundle.module.url(forResource: modelName, withExtension: "mlmodelc") { return url }
+    #endif
+    for host in [Bundle(for: CardDigitModel.self), Bundle.main] {
+      if let url = host.url(forResource: modelName, withExtension: "mlmodelc") { return url }
+      for name in podBundles {
+        if let bundle = host.url(forResource: name, withExtension: "bundle").flatMap(Bundle.init(url:)),
+           let url = bundle.url(forResource: modelName, withExtension: "mlmodelc") {
+          return url
+        }
+      }
     }
+    return nil
   }
 
   /// Candidates for the part of `pixelBuffer` inside `region` (normalised,
   /// top-left origin, upright). Empty when the model finds nothing or fails.
-  func detect(in pixelBuffer: CVPixelBuffer, region: CGRect) -> [Candidate] {
+  func detect(in pixelBuffer: CVPixelBuffer, region: CGRect) -> [DigitBox] {
     guard fillInput(from: pixelBuffer, region: region) else { return [] }
     do {
-      let data = input.withUnsafeBufferPointer { Data(buffer: $0) }
-      try interpreter.copy(data, toInputAt: 0)
-      try interpreter.invoke()
-
-      let first = try floats(interpreter.output(at: 0))
-      let second = try floats(interpreter.output(at: 1))
-      let priorCount = Self.priors.count
-      // Told apart by size: the class scores are 11 per prior, the boxes 4.
-      let (scores, boxes) = first.count == priorCount * Self.classCount ? (first, second) : (second, first)
-      guard scores.count == priorCount * Self.classCount, boxes.count == priorCount * Self.coordinateCount
+      let output = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["input_0": input]))
+      guard let scores = output.featureValue(for: "scores")?.multiArrayValue.map(Self.floats),
+            let boxes = output.featureValue(for: "boxes")?.multiArrayValue.map(Self.floats),
+            scores.count == Self.priors.count * Self.classCount,
+            boxes.count == Self.priors.count * Self.coordinateCount
       else {
         NSLog("[Cardlens] Card digit model outputs have unexpected sizes")
         return []
@@ -147,34 +151,42 @@ final class CardDigitDetector {
     }
     guard drawn else { return false }
 
+    // Contiguous [1, 375, 600, 3]: made by this class with default strides.
+    let floats = input.dataPointer.assumingMemoryBound(to: Float.self)
     let pixels = Self.inputWidth * Self.inputHeight
     for i in 0..<pixels {
-      input[i * 3] = (Float(rgba[i * 4]) - Self.imageMean) / Self.imageStd
-      input[i * 3 + 1] = (Float(rgba[i * 4 + 1]) - Self.imageMean) / Self.imageStd
-      input[i * 3 + 2] = (Float(rgba[i * 4 + 2]) - Self.imageMean) / Self.imageStd
+      floats[i * 3] = (Float(rgba[i * 4]) - Self.imageMean) / Self.imageStd
+      floats[i * 3 + 1] = (Float(rgba[i * 4 + 1]) - Self.imageMean) / Self.imageStd
+      floats[i * 3 + 2] = (Float(rgba[i * 4 + 2]) - Self.imageMean) / Self.imageStd
     }
     return true
   }
 
-  private func floats(_ tensor: Tensor) -> [Float] {
-    tensor.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+  /// A model output as plain floats. They come back as float32 [1, n]; any
+  /// other type is read value by value rather than misread.
+  private static func floats(_ array: MLMultiArray) -> [Float] {
+    if array.dataType == .float32 {
+      let pointer = array.dataPointer.assumingMemoryBound(to: Float.self)
+      return Array(UnsafeBufferPointer(start: pointer, count: array.count))
+    }
+    return (0..<array.count).map { array[$0].floatValue }
   }
 
   // MARK: - Decoding
 
   /// Raw outputs → every (prior, digit) the model gives at least
   /// minimumConfidence, with its box. Mirrors Stripe's SSDOcr.kt up to, not
-  /// including, non-maximum suppression.
-  private static func decode(scores rawScores: [Float], boxes rawBoxes: [Float]) -> [Candidate] {
+  /// including, non-maximum suppression (CardDigits.swift does that).
+  private static func decode(scores rawScores: [Float], boxes rawBoxes: [Float]) -> [DigitBox] {
     let scores = rearrange(rawScores, valuesPerPrior: classCount)
     let boxes = rearrange(rawBoxes, valuesPerPrior: coordinateCount)
-    var candidates: [Candidate] = []
+    var candidates: [DigitBox] = []
+    var probabilities = [Float](repeating: 0, count: classCount)
 
     for prior in 0..<priors.count {
       let base = prior * classCount
       // Softmax over this prior's classes.
       var sum: Float = 0
-      var probabilities = [Float](repeating: 0, count: classCount)
       for c in 0..<classCount {
         probabilities[c] = exp(scores[base + c])
         sum += probabilities[c]
@@ -184,12 +196,12 @@ final class CardDigitDetector {
       for c in 1..<classCount {
         let confidence = probabilities[c] / sum
         guard confidence >= minimumConfidence else { continue }
-        if box == nil { box = decodeBox(boxes, prior: prior) }
-        guard let box else { continue }
-        candidates.append(Candidate(
+        let found = box ?? decodeBox(boxes, prior: prior)
+        box = found
+        candidates.append(DigitBox(
           digit: c == 10 ? 0 : c,
           confidence: confidence,
-          left: box.left, top: box.top, right: box.right, bottom: box.bottom
+          left: found.left, top: found.top, right: found.right, bottom: found.bottom
         ))
       }
     }

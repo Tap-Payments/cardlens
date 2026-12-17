@@ -13,6 +13,7 @@ import {
   type CardScanTally,
   cardScanPhase,
   EMPTY_CARD_SCAN_TALLY,
+  EXPIRY_MAX_YEARS,
   FIELD_VOTES,
   GRACE_FRAMES,
   GROUP_VOTES,
@@ -30,7 +31,14 @@ type ExpectedRead = { [Key in keyof CardRead]: CardRead[Key] | null };
 type Frame = { read: CardRead; times?: number } | { lines: string[]; times?: number };
 
 type ScanFixtures = {
-  constants: { numberVotes: number; fieldVotes: number; graceFrames: number; groupVotes: number };
+  today: string;
+  constants: {
+    numberVotes: number;
+    fieldVotes: number;
+    graceFrames: number;
+    groupVotes: number;
+    expiryMaxYears: number;
+  };
   readCardText: { name: string; lines: string[]; exact?: boolean; expected: ExpectedRead }[];
   withDetectedNumber: {
     name: string;
@@ -72,6 +80,7 @@ describe('constants', () => {
       fieldVotes: FIELD_VOTES,
       graceFrames: GRACE_FRAMES,
       groupVotes: GROUP_VOTES,
+      expiryMaxYears: EXPIRY_MAX_YEARS,
     }).toEqual(fixtures.constants);
   });
 });
@@ -107,12 +116,15 @@ describe('assembledNumber', () => {
 });
 
 describe('tallyCardScan / settledCardScan / cardScanPhase', () => {
+  // Local midday, so the date is the fixture's whatever the time zone.
+  const today = new Date(`${fixtures.today}T12:00:00`);
+
   it.each(fixtures.tally)('$name', ({ frames, settled, phase, numberVotes }) => {
     let tally: CardScanTally = EMPTY_CARD_SCAN_TALLY;
     let last: CardRead | null = null;
     for (const frame of frames) {
       const read = 'lines' in frame ? readCardText(frame.lines) : frame.read;
-      for (let i = 0; i < (frame.times ?? 1); i += 1) tally = tallyCardScan(tally, read);
+      for (let i = 0; i < (frame.times ?? 1); i += 1) tally = tallyCardScan(tally, read, today);
       last = read;
     }
 

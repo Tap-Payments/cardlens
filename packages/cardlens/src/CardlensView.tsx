@@ -1,6 +1,6 @@
 // A live back-camera preview that reads what is in front of it, on device:
-// Vision on iOS, ML Kit's bundled Latin recognizer on Android, and, with
-// `detectsDigits`, a model trained on card numbers on both.
+// Vision on iOS, ML Kit's bundled Latin recognizer on Android, and, unless
+// `detectsDigits` is false, a model trained on card numbers on both.
 //
 // Plumbing only: it emits the lines it read, in reading order, and the
 // model's candidate digit boxes, on every frame, with none when it saw
@@ -19,8 +19,11 @@ import type { CardlensViewProps } from './types';
 
 const NativeCardlensView = requireNativeView<CardlensViewProps>('Cardlens');
 
-export function CardlensView(props: CardlensViewProps) {
-  return <NativeCardlensView {...props} />;
+// On unless turned off: the text recognizers alone misread raised (embossed)
+// numbers. Passed explicitly, because a prop left out never reaches the native
+// view, which would then keep its own default.
+export function CardlensView({ detectsDigits = true, ...props }: CardlensViewProps) {
+  return <NativeCardlensView detectsDigits={detectsDigits} {...props} />;
 }
 
 CardlensView.displayName = 'CardlensView';

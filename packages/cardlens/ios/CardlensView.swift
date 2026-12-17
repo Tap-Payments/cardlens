@@ -3,12 +3,13 @@
 // The camera, the text recognizer and when they run are all the camera
 // view's (CardlensKit/Camera). This only hosts one, passes the props on, and
 // sends each frame to JavaScript as `onFrameRead` — the lines it read and,
-// when `detectsDigits` is on, the candidate digit boxes a card-trained model
-// found in the same frame (CardDigitDetector). The caller decides what either
-// means.
+// when `detectsDigits` is on (the default), the candidate digit boxes the
+// kit's card-trained model found in the same frame (CardDigitModel). The
+// caller (cardlens-core) decides what either means.
 //
 // CardlensKit is compiled into this module (Cardlens.podspec builds
-// ios/**/*.swift), so its types need no import.
+// ios/**/*.swift), so its types need no import, and the frame's internal
+// digit boxes are this module's to send.
 
 import ExpoModulesCore
 
@@ -17,11 +18,6 @@ final class CardlensView: ExpoView {
 
   private let camera = CardlensCameraView(frame: .zero)
 
-  /// Loaded on first use, on the camera's video queue, and only when digits
-  /// are wanted: the model costs memory, and time on every frame it reads.
-  /// Nil if it failed to load, which leaves the text recognizer reading alone.
-  private lazy var digitDetector: CardDigitDetector? = CardDigitDetector()
-
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     camera.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -29,7 +25,13 @@ final class CardlensView: ExpoView {
     clipsToBounds = true
 
     camera.onFrameRead = { [weak self] frame in
-      self?.onFrameRead(["lines": frame.lines, "digits": frame.digitCandidates])
+      let digits = frame.digits.map { box -> [String: Any] in
+        [
+          "digit": box.digit, "confidence": box.confidence,
+          "left": box.left, "top": box.top, "right": box.right, "bottom": box.bottom,
+        ]
+      }
+      self?.onFrameRead(["lines": frame.lines, "digits": digits])
     }
   }
 
@@ -47,13 +49,6 @@ final class CardlensView: ExpoView {
   }
 
   func setDetectsDigits(_ detects: Bool) {
-    guard detects else {
-      camera.setDigitReader(nil)
-      return
-    }
-    // Runs on the camera's video queue, the only place the detector is touched.
-    camera.setDigitReader { [weak self] pixelBuffer, region in
-      self?.digitDetector?.detect(in: pixelBuffer, region: region).map(\.dictionary) ?? []
-    }
+    camera.detectsDigits = detects
   }
 }

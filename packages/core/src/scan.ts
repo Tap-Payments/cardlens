@@ -10,8 +10,10 @@
 // A single frame is not trusted. OCR misreads a digit, a glare hides one, a
 // frame catches the card half in view — so a value has to come back the same
 // several times before it is used. Luhn throws out nearly every misread
-// number on its own; agreement throws out the rest, and is the only check the
-// expiry and the name get.
+// number on its own; agreement throws out the rest. The expiry and the name
+// have no checksum, so they need more: most of their reads must agree, and an
+// expiry must be a date a card in use could carry. When they do not, they are
+// left out — an empty field the user fills beats a wrong one they miss.
 
 import {
   cardDigits,
@@ -448,8 +450,16 @@ export const EMPTY_CARD_SCAN_TALLY: CardScanTally = {
 
 /** Times the same number must be read before it is believed. */
 export const NUMBER_VOTES = 3;
-/** Times the same expiry or name must be read. Lower: Luhn does not check them, but they also cost less to correct by hand. */
-export const FIELD_VOTES = 2;
+/**
+ * Times the same expiry or name must be read — and those reads must also be
+ * more than half of all that field's reads (agreedLeader). Nothing checks them
+ * the way Luhn checks the number, and the text recognizer misreads embossed
+ * letters and digits a different way in nearly every frame: on an iPhone 14,
+ * one embossed name came back as 76 different names in 150 frames.
+ */
+export const FIELD_VOTES = 3;
+/** The furthest ahead, in years, a card's expiry can be: issuers print at most about ten. */
+export const EXPIRY_MAX_YEARS = 10;
 /**
  * Frames to keep looking for the expiry and the name once the number is in,
  * about two seconds at the scanner's rate. A card with no printed name, or a
@@ -471,6 +481,33 @@ function leader(votes: Votes, needed: number): string | undefined {
   return best;
 }
 
+/**
+ * The value with the most votes, if it has at least `needed` AND more than
+ * half of all the votes. Two readings splitting the votes, or one among many
+ * scattered misreads, is not agreement.
+ */
+function agreedLeader(votes: Votes, needed: number): string | undefined {
+  const best = leader(votes, needed);
+  if (best == null) return undefined;
+  const total = Object.values(votes).reduce((sum, count) => sum + count, 0);
+  return votes[best] * 2 > total ? best : undefined;
+}
+
+/**
+ * Whether an `MM/YY` expiry is one a card in use could carry on `today`: not
+ * before this month (a card is valid through its expiry month), and at most
+ * EXPIRY_MAX_YEARS ahead. A misread that lands outside is not voted for.
+ */
+export function isPlausibleExpiry(expiry: string, today: Date): boolean {
+  const match = /^(\d{2})\/(\d{2})$/.exec(expiry);
+  if (match == null) return false;
+  const month = Number(match[1]);
+  if (month < 1 || month > 12) return false;
+  const expires = (2000 + Number(match[2])) * 12 + (month - 1);
+  const now = today.getFullYear() * 12 + today.getMonth();
+  return expires >= now && expires <= now + EXPIRY_MAX_YEARS * 12;
+}
+
 /** Times a group must be read at its position before it is used to assemble a number. */
 export const GROUP_VOTES = 2;
 
@@ -488,8 +525,15 @@ export function assembledNumber(groups: Votes[]): string | undefined {
   return isLuhnValid(digits) && detectCardBrand(digits) !== 'unknown' ? digits : undefined;
 }
 
-/** One more frame's read, counted. Never mutates the tally it is given. */
-export function tallyCardScan(tally: CardScanTally, read: CardRead): CardScanTally {
+/**
+ * One more frame's read, counted. Never mutates the tally it is given.
+ * `today` decides which expiries are plausible; tests pass a fixed one.
+ */
+export function tallyCardScan(
+  tally: CardScanTally,
+  read: CardRead,
+  today: Date = new Date(),
+): CardScanTally {
   const numberGroups = tally.numberGroups.map((votes, position) =>
     vote(votes, read.numberGroups?.[position] ?? undefined),
   );
@@ -503,7 +547,10 @@ export function tallyCardScan(tally: CardScanTally, read: CardRead): CardScanTal
 
   return {
     number,
-    expiry: vote(tally.expiry, read.expiry),
+    expiry: vote(
+      tally.expiry,
+      read.expiry != null && isPlausibleExpiry(read.expiry, today) ? read.expiry : undefined,
+    ),
     holderName: vote(tally.holderName, read.holderName),
     numberGroups,
     framesSinceNumber: !numberSettled
@@ -519,15 +566,16 @@ export function tallyCardScan(tally: CardScanTally, read: CardRead): CardScanTal
  *
  * It stops when the number has settled and either the expiry and the name
  * have too, or the grace frames have run out — and then carries whichever of
- * those two did settle. Never without the number: a scan that cannot read
- * the one thing the user cannot skip has not done its job.
+ * those two did settle, agreed on by most of their reads (agreedLeader).
+ * Never without the number: a scan that cannot read the one thing the user
+ * cannot skip has not done its job.
  */
 export function settledCardScan(tally: CardScanTally): ScannedCard | null {
   const number = leader(tally.number, NUMBER_VOTES);
   if (number == null || tally.framesSinceNumber == null) return null;
 
-  const expiry = leader(tally.expiry, FIELD_VOTES);
-  const holderName = leader(tally.holderName, FIELD_VOTES);
+  const expiry = agreedLeader(tally.expiry, FIELD_VOTES);
+  const holderName = agreedLeader(tally.holderName, FIELD_VOTES);
   const complete = expiry != null && holderName != null;
   if (!complete && tally.framesSinceNumber < GRACE_FRAMES) return null;
 

@@ -5,6 +5,8 @@
 // digit, a glare hides one, a frame catches the card half in view. A value has
 // to come back the same several times before it is used.
 
+import Foundation
+
 /// Votes for each value read, in the order a JavaScript object lists its keys:
 /// scan.ts keeps votes in one, and its "first seen wins a tie" is that order.
 /// Keys that look like array indexes ("4242", not "0283" or a card number
@@ -36,6 +38,14 @@ struct Votes: Equatable {
     return best
   }
 
+  /// The leader, if it has at least `needed` AND more than half of all the
+  /// votes: two readings splitting the votes, or one among many scattered
+  /// misreads, is not agreement.
+  func agreedLeader(needing needed: Int) -> String? {
+    guard let best = leader(needing: needed), let count = counts[best] else { return nil }
+    return count * 2 > counts.values.reduce(0, +) ? best : nil
+  }
+
   private static func javaScriptKeyOrder(_ keys: [String]) -> [String] {
     let indexes = keys.compactMap { key in arrayIndex(key).map { (key, $0) } }
       .sorted { $0.1 < $1.1 }
@@ -65,8 +75,13 @@ struct CardScanTally: Equatable {
 
 /// Times the same number must be read before it is believed.
 let numberVotes = 3
-/// Times the same expiry or name must be read.
-let fieldVotes = 2
+/// Times the same expiry or name must be read — and those reads must also be
+/// more than half of all that field's reads (`agreedLeader`). Nothing checks
+/// them the way Luhn checks the number, and embossed letters and digits come
+/// back a different way in nearly every frame.
+let fieldVotes = 3
+/// The furthest ahead, in years, a card's expiry can be: issuers print at most about ten.
+let expiryMaxYears = 10
 /// Frames to keep looking for the expiry and the name once the number is in,
 /// about two seconds at the scanner's rate.
 let graceFrames = 8
@@ -82,8 +97,25 @@ func assembledNumber(_ groups: [Votes]) -> String? {
   return isLuhnValid(digits) && detectCardBrand(digits) != .unknown ? digits : nil
 }
 
-/// One more frame's read, counted.
-func tallyCardScan(_ tally: CardScanTally, _ read: CardRead) -> CardScanTally {
+/// Whether an `MM/YY` expiry is one a card in use could carry on `today`: not
+/// before this month (a card is valid through its expiry month), and at most
+/// `expiryMaxYears` ahead. A misread that lands outside is not voted for.
+func isPlausibleExpiry(_ expiry: String, today: Date) -> Bool {
+  let parts = expiry.split(separator: "/")
+  guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+        parts.allSatisfy({ $0.allSatisfy(\.isASCIIDigit) }),
+        let month = Int(parts[0]), let year = Int(parts[1]), (1...12).contains(month)
+  else { return false }
+  let now = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: today)
+  guard let nowYear = now.year, let nowMonth = now.month else { return false }
+  let expires = (2000 + year) * 12 + (month - 1)
+  let current = nowYear * 12 + (nowMonth - 1)
+  return expires >= current && expires <= current + expiryMaxYears * 12
+}
+
+/// One more frame's read, counted. `today` decides which expiries are
+/// plausible; tests pass a fixed one.
+func tallyCardScan(_ tally: CardScanTally, _ read: CardRead, today: Date = Date()) -> CardScanTally {
   let numberGroups = tally.numberGroups.enumerated().map { position, votes in
     votes.voting(for: read.numberGroups?[position] ?? nil)
   }
@@ -95,7 +127,7 @@ func tallyCardScan(_ tally: CardScanTally, _ read: CardRead) -> CardScanTally {
 
   return CardScanTally(
     number: number,
-    expiry: tally.expiry.voting(for: read.expiry),
+    expiry: tally.expiry.voting(for: read.expiry.flatMap { isPlausibleExpiry($0, today: today) ? $0 : nil }),
     holderName: tally.holderName.voting(for: read.holderName),
     numberGroups: numberGroups,
     framesSinceNumber: !numberSettled ? nil : tally.framesSinceNumber.map { $0 + 1 } ?? 0
@@ -109,8 +141,8 @@ func settledCardScan(_ tally: CardScanTally) -> ScannedCard? {
         let framesSinceNumber = tally.framesSinceNumber
   else { return nil }
 
-  let expiry = tally.expiry.leader(needing: fieldVotes)
-  let holderName = tally.holderName.leader(needing: fieldVotes)
+  let expiry = tally.expiry.agreedLeader(needing: fieldVotes)
+  let holderName = tally.holderName.agreedLeader(needing: fieldVotes)
   let complete = expiry != nil && holderName != nil
   if !complete && framesSinceNumber < graceFrames { return nil }
 

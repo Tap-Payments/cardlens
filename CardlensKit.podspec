@@ -24,6 +24,9 @@ Pod::Spec.new do |s|
   s.swift_version  = '5.9'
   s.source         = { :git => 'https://github.com/tap-payments/cardlens.git', :tag => "v#{s.version}" }
 
-  s.frameworks     = 'AVFoundation', 'Vision', 'CoreImage'
+  s.frameworks     = 'AVFoundation', 'Vision', 'CoreImage', 'CoreML'
   s.source_files   = 'packages/cardlens/ios/CardlensKit/**/*.swift'
+  # The card digit model, already compiled for Core ML. In a bundle of its own,
+  # which CardDigitModel finds by name.
+  s.resource_bundles = { 'CardlensKit' => ['packages/cardlens/ios/CardlensKit/Resources/SSDOcr.mlmodelc'] }
 end
