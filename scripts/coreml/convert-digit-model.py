@@ -1,4 +1,4 @@
-"""Builds models/SSDOcr.mlpackage, the Core ML copy of models/ssd_ocr.tflite,
+"""Builds scripts/coreml/SSDOcr.mlpackage, the Core ML copy of models/ssd_ocr.tflite,
 and compiles it into CardlensKit (ios/CardlensKit/Resources/SSDOcr.mlmodelc),
 which is what apps ship and load.
 
@@ -49,7 +49,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "packages/cardlens/models"
 SOURCE = MODELS / "ssd_ocr.tflite"
-TARGET = MODELS / "SSDOcr.mlpackage"
+# Kept here, not in models/: Android ships that folder whole as its assets.
+TARGET = Path(__file__).resolve().parent / "SSDOcr.mlpackage"
 # Compiled ahead of time so every installer ships the same thing: Swift
 # Package Manager and CocoaPods copy it as it is, and nothing compiles a model
 # on the user's phone.
@@ -203,7 +204,7 @@ def check(model: ct.models.MLModel) -> bool:
 def main() -> int:
     model = convert()
     if not check(model):
-        print("Core ML and TensorFlow Lite disagree: models/SSDOcr.mlpackage left unchanged.")
+        print("Core ML and TensorFlow Lite disagree: SSDOcr.mlpackage left unchanged.")
         return 1
     if TARGET.exists():
         shutil.rmtree(TARGET)

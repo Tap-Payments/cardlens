@@ -25,7 +25,7 @@ outputs to candidate digit boxes, is the same on both platforms
 (`ios/CardDigitDetector.swift`, `android/.../CardDigitDetector.kt`); what the
 boxes mean is decided in TypeScript (`cardlens-core`, `src/digits.ts`).
 
-# SSDOcr.mlpackage
+# SSDOcr (Core ML)
 
 The same model for Core ML, which iOS runs with no extra library. Android keeps
 running `ssd_ocr.tflite`.
@@ -37,8 +37,10 @@ running `ssd_ocr.tflite`.
   `scores` (Output A) and `boxes` (Output B) instead of being told apart by size.
 - **16-bit** weights and maths: 1.7 MB, and it can run on the Neural Engine.
 - **What apps ship** is the compiled copy the script also writes,
-  `ios/CardlensKit/Resources/SSDOcr.mlmodelc`. This `.mlpackage` is its source,
-  kept in git so the model can be opened in Xcode; npm does not ship it.
+  `ios/CardlensKit/Resources/SSDOcr.mlmodelc`. Its source, `SSDOcr.mlpackage`,
+  sits beside the script in `scripts/coreml/`, kept in git so the model can be
+  opened in Xcode. It is not in this folder because Android ships this folder
+  whole as its assets.
 - **Checked on every build:** the script draws test cards (flat and raised digits,
   tilted, blurred, noisy), runs both models, and writes nothing unless the Core ML
   one finds exactly the same digit boxes as the original.
