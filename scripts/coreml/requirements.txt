@@ -1,0 +1,9 @@
+# The versions SSDOcr.mlpackage was built and checked with, on Python 3.12.
+coremltools==9.0
+numpy==2.5.5
+onnx==1.23.2
+onnx2torch==1.5.15
+pillow==13.0.0
+tensorflow==2.22.0
+tf2onnx==1.17.0
+torch==2.15.0

@@ -1,10 +1,12 @@
 {
-  "$comment": "Test cases for scan.ts, and for its Swift port in CardlensKit (CardText.swift, CardTally.swift). Both test suites read this file. In an `expected` read, a key set to null must be absent; a key left out is not checked, unless `exact` is true. In `tally`, `frames` are counted in order (`times` repeats one), and `phase` is the phase after the last of them. In `assembledNumber`, each position lists [group, votes] in the order the groups were first read: that order decides a tie.",
+  "$comment": "Test cases for scan.ts, and for its Swift port in CardlensKit (CardText.swift, CardTally.swift). Both test suites read this file. In an `expected` read, a key set to null must be absent; a key left out is not checked, unless `exact` is true. In `tally`, `frames` are counted in order (`times` repeats one), and `phase` is the phase after the last of them. In `assembledNumber`, each position lists [group, votes] in the order the groups were first read: that order decides a tie. Every `tally` case is counted as if it were `today` (YYYY-MM-DD), which decides which expiries are plausible.",
+  "today": "2026-12-17",
   "constants": {
     "numberVotes": 3,
-    "fieldVotes": 2,
+    "fieldVotes": 3,
     "graceFrames": 8,
-    "groupVotes": 2
+    "groupVotes": 2,
+    "expiryMaxYears": 10
   },
   "readCardText": [
     {
@@ -466,22 +468,107 @@
       "settled": { "number": "4242 4242 4242 4242" }
     },
     {
-      "name": "tie: between two expiries, the one read first wins",
+      "name": "agreement: takes the expiry most of its reads agree on",
       "frames": [
-        { "read": { "number": "4242424242424242", "expiry": "09/29" }, "times": 2 },
-        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 2 },
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 3 },
+        { "read": { "expiry": "09/29" }, "times": 2 },
         { "read": {}, "times": 8 }
       ],
-      "settled": { "number": "4242 4242 4242 4242", "expiry": "09/29" }
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "08/29" }
     },
     {
-      "name": "tie: between two names, the one read first wins",
+      "name": "agreement: leaves the expiry out when its leader has fewer than half the reads",
       "frames": [
-        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" }, "times": 2 },
-        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYEB" }, "times": 2 },
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 3 },
+        { "read": { "expiry": "09/29" }, "times": 2 },
+        { "read": { "expiry": "06/29" }, "times": 2 },
         { "read": {}, "times": 8 }
       ],
-      "settled": { "number": "4242 4242 4242 4242", "holderName": "NOOR AL SAYED" }
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "agreement: leaves the name out when it was read only twice",
+      "frames": [
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" }, "times": 2 },
+        { "read": { "number": "4242424242424242" } },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "agreement: leaves the name out when it comes back different nearly every frame",
+      "$comment": "An embossed name as Vision reads it on an iPhone 14: a few repeats among many misreads.",
+      "frames": [
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" } },
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYEO" } },
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" } },
+        { "read": { "holderName": "NOOR AI SAYED" } },
+        { "read": { "holderName": "NOOR AL SAYED" } },
+        { "read": { "holderName": "NOUR AL SAYED" } },
+        { "read": { "holderName": "NOOR AL 5AYED" } },
+        { "read": { "holderName": "NCOR AL SAYED" } },
+        { "read": {}, "times": 4 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "plausible expiry: does not vote for an expiry that has passed",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "11/26" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "plausible expiry: votes for one that runs out this month",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "12/26" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "12/26" }
+    },
+    {
+      "name": "plausible expiry: votes for one exactly ten years ahead",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "12/36" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "12/36" }
+    },
+    {
+      "name": "plausible expiry: does not vote for one more than ten years ahead",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "01/37" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "plausible expiry: a misread that has passed does not outvote the real one",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 3 },
+        { "read": { "expiry": "08/20" }, "times": 5 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242", "expiry": "08/29" }
+    },
+    {
+      "name": "agreement: leaves the expiry out when two readings split the votes",
+      "frames": [
+        { "read": { "number": "4242424242424242", "expiry": "09/29" }, "times": 3 },
+        { "read": { "number": "4242424242424242", "expiry": "08/29" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
+    },
+    {
+      "name": "agreement: leaves the name out when two readings split the votes",
+      "frames": [
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYED" }, "times": 3 },
+        { "read": { "number": "4242424242424242", "holderName": "NOOR AL SAYEB" }, "times": 3 },
+        { "read": {}, "times": 8 }
+      ],
+      "settled": { "number": "4242 4242 4242 4242" }
     },
 
     {

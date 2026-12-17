@@ -63,7 +63,7 @@ public final class CardScanner {
   /// before and after.
   @discardableResult
   public func read(_ frame: CardlensFrame) -> ScannedCard? {
-    read(lines: frame.lines)
+    read(lines: frame.lines, detectedNumber: readCardDigits(frame.digits))
   }
 
   /// Counts one frame's lines, with the number a card digit model found in the

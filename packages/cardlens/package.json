@@ -29,7 +29,10 @@
     "android",
     "!android/build",
     "!android/.gradle",
+    "!android/cardlenskit/build",
+    "!android/cardlenskit/src/test",
     "models",
+    "!models/*.mlpackage",
     "expo-module.config.json",
     "Cardlens.podspec"
   ],

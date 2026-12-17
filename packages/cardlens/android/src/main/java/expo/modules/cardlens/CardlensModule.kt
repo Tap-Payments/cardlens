@@ -19,7 +19,7 @@ class CardlensModule : Module() {
       }
 
       Prop("detectsDigits") { view: CardlensView, detects: Boolean? ->
-        view.detectsDigits = detects ?: false
+        view.detectsDigits = detects ?: true
       }
 
       OnViewDestroys { view ->

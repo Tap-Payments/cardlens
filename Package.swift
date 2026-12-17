@@ -20,7 +20,10 @@ let package = Package(
   targets: [
     .target(
       name: "CardlensKit",
-      path: "packages/cardlens/ios/CardlensKit"
+      path: "packages/cardlens/ios/CardlensKit",
+      // The card digit model, already compiled for Core ML
+      // (scripts/coreml/convert-digit-model.py): copied as it is.
+      resources: [.copy("Resources/SSDOcr.mlmodelc")]
     ),
     // Outside ios/ on purpose: Cardlens.podspec builds every Swift file under
     // ios/ into React Native apps, and XCTest would break their builds. The

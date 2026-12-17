@@ -1,25 +1,27 @@
 // Finds the digits of a card number in a camera frame, with a model trained
 // on payment cards (models/ssd_ocr.tflite — Stripe's SSD-OCR, MIT; see
-// models/README.md for its contract).
+// models/README.md for its contract). ML Kit alone misreads raised
+// (embossed) digits; this model was trained on them.
 //
 // This half only does the tensor work: size the card to what the model was
 // trained on, run it, and turn its raw outputs into candidate digit boxes.
 // Which candidates make a card number — overlap suppression, layout, Luhn —
-// is decided in TypeScript (`cardlens-core`, digits.ts), where it is
-// tested. iOS's CardDigitDetector.swift is the same decoding, line for line.
+// is decided in CardDigits.kt (and cardlens-core's digits.ts in a React Native
+// app), where it is tested. iOS's CardDigitDetector.swift is the same
+// decoding, line for line.
 //
-// Not thread-safe: one instance, used only on the scanner's analysis thread.
+// Not thread-safe: one instance, used only on the camera's analysis thread.
 
-package expo.modules.cardlens
+package company.tap.cardlenskit.camera
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import company.tap.cardlenskit.scan.DigitBox
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -27,26 +29,7 @@ import kotlin.math.sqrt
 private const val TAG = "Cardlens"
 private const val MODEL_ASSET = "ssd_ocr.tflite"
 
-class CardDigitDetector private constructor(private val interpreter: Interpreter) {
-
-  /** One digit the model is fairly sure of. Coordinates are 0–1 of the card image. */
-  data class Candidate(
-    val digit: Int,
-    val confidence: Float,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-  ) {
-    fun toMap(): Map<String, Any> = mapOf(
-      "digit" to digit,
-      "confidence" to confidence,
-      "left" to left,
-      "top" to top,
-      "right" to right,
-      "bottom" to bottom,
-    )
-  }
+internal class CardDigitDetector private constructor(private val interpreter: Interpreter) {
 
   private val pixels = IntArray(INPUT_WIDTH * INPUT_HEIGHT)
   private val input: ByteBuffer = ByteBuffer
@@ -69,7 +52,7 @@ class CardDigitDetector private constructor(private val interpreter: Interpreter
   }
 
   /** Candidates for a card image of any size: stretched to 600 × 375 first. */
-  fun detect(card: Bitmap): List<Candidate> {
+  fun detect(card: Bitmap): List<DigitBox> {
     val scaled = Bitmap.createScaledBitmap(card, INPUT_WIDTH, INPUT_HEIGHT, true)
     scaled.getPixels(pixels, 0, INPUT_WIDTH, 0, 0, INPUT_WIDTH, INPUT_HEIGHT)
     if (scaled !== card) scaled.recycle()
@@ -115,25 +98,37 @@ class CardDigitDetector private constructor(private val interpreter: Interpreter
 
     /** Null when the model is missing from the APK or the runtime refuses it. */
     fun create(context: Context): CardDigitDetector? = runCatching {
-      val model = context.assets.openFd(MODEL_ASSET).use { fd ->
+      CardDigitDetector(Interpreter(loadModel(context), Interpreter.Options().setNumThreads(2)))
+    }
+      .onFailure { Log.w(TAG, "Card digit model failed to load", it) }
+      .getOrNull()
+
+    /**
+     * The model, memory-mapped from the APK when the app stored it
+     * uncompressed (the Expo module asks for that; a library cannot ask for
+     * it on an app's behalf), and read into memory when it did not — the APK
+     * then holds it compressed, and openFd refuses a compressed asset.
+     */
+    private fun loadModel(context: Context): ByteBuffer = runCatching {
+      context.assets.openFd(MODEL_ASSET).use { fd ->
         FileInputStream(fd.fileDescriptor).channel.use { channel ->
           channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
         }
       }
-      CardDigitDetector(Interpreter(model as MappedByteBuffer, Interpreter.Options().setNumThreads(2)))
+    }.getOrElse {
+      val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+      ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { rewind() }
     }
-      .onFailure { Log.w(TAG, "Card digit model failed to load", it) }
-      .getOrNull()
 
     /**
      * Raw outputs → every (prior, digit) the model gives at least
      * MINIMUM_CONFIDENCE, with its box. Mirrors Stripe's SSDOcr.kt up to,
      * not including, non-maximum suppression.
      */
-    private fun decode(rawScores: FloatArray, rawBoxes: FloatArray): List<Candidate> {
+    private fun decode(rawScores: FloatArray, rawBoxes: FloatArray): List<DigitBox> {
       val scores = rearrange(rawScores, CLASS_COUNT)
       val boxes = rearrange(rawBoxes, COORDINATE_COUNT)
-      val candidates = mutableListOf<Candidate>()
+      val candidates = mutableListOf<DigitBox>()
       val probabilities = FloatArray(CLASS_COUNT)
 
       for (prior in PRIORS.indices) {
@@ -151,7 +146,7 @@ class CardDigitDetector private constructor(private val interpreter: Interpreter
           if (confidence < MINIMUM_CONFIDENCE) continue
           val b = box ?: decodeBox(boxes, prior).also { box = it }
           candidates.add(
-            Candidate(if (c == 10) 0 else c, confidence, b[0], b[1], b[2], b[3])
+            DigitBox(if (c == 10) 0 else c, confidence, b[0], b[1], b[2], b[3])
           )
         }
       }

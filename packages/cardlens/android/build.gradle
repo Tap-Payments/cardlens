@@ -15,9 +15,15 @@ android {
   lintOptions {
     abortOnError false
   }
-  // The card digit model lives in ../models, shared with iOS's podspec.
   sourceSets {
     main {
+      // CardlensKit's camera and card rules, built into this module from the
+      // same files the kit builds on its own (the repository's
+      // settings.gradle), as Cardlens.podspec does with ios/CardlensKit: one
+      // copy of the code. In one module, the kit's `internal` parts (each
+      // frame's digit candidates) are this module's to use. Its tests stay out.
+      java.srcDirs += ['cardlenskit/src/main/java']
+      // The card digit model lives in ../models, shared with iOS's podspec.
       assets.srcDirs += ['../models']
     }
   }
@@ -35,6 +41,12 @@ dependencies {
   implementation "androidx.camera:camera-camera2:${camerax_version}"
   implementation "androidx.camera:camera-lifecycle:${camerax_version}"
   implementation "androidx.camera:camera-view:${camerax_version}"
+  // The kit's own build lists these for its camera too (cardlenskit/build.gradle):
+  // ProcessCameraProvider.getInstance returns Guava's ListenableFuture (CameraX
+  // 1.6 brings all of Guava anyway, so the full one costs nothing here), and
+  // the view takes a lifecycle.
+  implementation 'com.google.guava:guava:33.3.1-android'
+  implementation 'androidx.lifecycle:lifecycle-common:2.5.1'
 
   // The BUNDLED Latin model, not play-services-mlkit-text-recognition: that
   // one downloads its model through Play services on first use, so the first

@@ -41,8 +41,8 @@ on both platforms and is unit-tested without a device.
 - **Text recognizer:** Vision with language correction off, since it
   "corrects" digits and surnames into words. ML Kit's bundled model, which works
   offline and without Google Play services. Lines come back in reading order.
-- **Digit model:** Stripe's SSD-OCR (MIT, 1.6 MB), run on TensorFlow Lite or
-  LiteRT. The crop is resized to 600×375, and every digit the model is at
+- **Digit model:** Stripe's SSD-OCR (MIT, 1.6 MB), run on Core ML (iOS,
+  converted from the same weights) or LiteRT (Android). On by default. The crop is resized to 600×375, and every digit the model is at
   least 50% sure of is returned with its box.
 - **Event:** each frame sends `{ lines, digits }`, even when empty, so an empty
   frame signals that the card has left the view.
@@ -80,15 +80,20 @@ reader's number for that frame.
 
 Every frame's read is added to a running count of votes.
 
-| Value             | Votes needed      |
-| ----------------- | ----------------- |
-| Number            | 3 matching frames |
-| Expiry, name      | 2 matching frames |
-| Each number group | 2 at its position |
+| Value             | Votes needed                                            |
+| ----------------- | ------------------------------------------------------- |
+| Number            | 3 matching frames                                       |
+| Expiry, name      | 3 matching frames, more than half of that field's reads |
+| Each number group | 2 at its position                                       |
 
 - **Assembled numbers:** when no frame has read the number whole, the
   best-voted group at each position are joined. The joined number counts only
   if it passes Luhn and matches a card scheme, and it still needs its 3 votes.
+- **Expiry and name:** nothing checks them the way Luhn checks the number,
+  and embossed letters and digits come back a different way in nearly every
+  frame, so a value must win most of its field's reads, not just repeat. An
+  expiry also counts only between this month and ten years ahead. One that
+  never agrees is left out, for the user to type.
 - **Stopping:** the scan returns once the number has settled and either the
   expiry and name have too, or about two seconds (8 frames) have passed. A card
   with no readable name does not hold the user, and the result is never
@@ -99,14 +104,14 @@ Every frame's read is added to a running count of votes.
 
 ### Example
 
-| Frame | What was read                                          | After this frame         |
-| ----- | ------------------------------------------------------ | ------------------------ |
-| 1     | Text: `08/29`                                          | expiry ×1                |
-| 2     | Text: `4263 5582 0283 831` and `08/29`                 | expiry ×2, groups 1–3 ×1 |
-| 3     | Model: `4263558202838315`                              | number ×1                |
-| 4     | Model: the number. Text: `JANE A DOE`                  | number ×2, name ×1       |
-| 5     | Text: the number (the model missed this blurred frame) | number ×3, settled       |
-| 6     | Model: the number. Text: `JANE A DOE`                  | name ×2, done            |
+| Frame | What was read                                                           | After this frame            |
+| ----- | ----------------------------------------------------------------------- | --------------------------- |
+| 1     | Text: `08/29`                                                           | expiry ×1                   |
+| 2     | Text: `4263 5582 0283 831` and `08/29`                                  | expiry ×2, groups 1–3 ×1    |
+| 3     | Model: `4263558202838315`. Text: `08/29`                                | number ×1, expiry ×3        |
+| 4     | Model: the number. Text: `JANE A DOE`                                   | number ×2, name ×1          |
+| 5     | Text: the number and `JANE A DOE` (the model missed this blurred frame) | number ×3, settled, name ×2 |
+| 6     | Model: the number. Text: `JANE A DOE`                                   | name ×3, done               |
 
 Result: `4263 5582 0283 8315`, `08/29`, `JANE A DOE`.
 

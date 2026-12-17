@@ -1,0 +1,30 @@
+// CardlensKit for Android: the scanner for a plain Android app, with no React
+// Native in it. The Android counterpart of Package.swift.
+//
+// At the repository root, like Package.swift, so a Gradle build of the
+// repository (JitPack's, or an app's includeBuild) finds it. The sources live
+// inside the React Native package (packages/cardlens/android/cardlenskit) so
+// that npm ships them too, and the Expo module builds them into React Native
+// apps from the same files: one copy of the code, whichever way it is
+// installed.
+
+pluginManagement {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+}
+
+dependencyResolutionManagement {
+  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+
+rootProject.name = 'CardlensKit'
+
+include ':cardlenskit'
+project(':cardlenskit').projectDir = file('packages/cardlens/android/cardlenskit')

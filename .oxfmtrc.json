@@ -12,6 +12,8 @@
     "yarn.lock",
     "apps/*/ios",
     "apps/*/android",
-    "packages/cardlens/README.md"
+    "packages/cardlens/README.md",
+    "*.mlpackage",
+    "*.mlmodelc"
   ]
 }
