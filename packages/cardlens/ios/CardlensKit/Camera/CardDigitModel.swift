@@ -1,7 +1,7 @@
 // Finds the digits of a card number in a camera frame, with a model trained
 // on payment cards: Stripe's SSD-OCR (MIT), run by Core ML, which ships with
 // iOS. The model is SSDOcr.mlmodelc in Resources/, compiled from
-// models/SSDOcr.mlpackage, itself converted from the models/ssd_ocr.tflite
+// scripts/coreml/SSDOcr.mlpackage, itself converted from the models/ssd_ocr.tflite
 // Android runs, and checked to find the same digits
 // (scripts/coreml/convert-digit-model.py). See models/README.md for its contract.
 //
